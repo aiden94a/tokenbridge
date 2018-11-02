@@ -3,7 +3,7 @@ pragma solidity ^0.4.24;
 import "./zeppelin/token/ERC20/ERC20.sol";
 import "./Transferable.sol";
 
-contract Bridge is Transferable {
+contract Custodian is Transferable {
     address manager;
     ERC20 token;
 
