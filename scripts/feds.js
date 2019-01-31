@@ -30,7 +30,7 @@ console.log();
 (async function() { 
     const logs = await events.getLogs(fromhost, fromconfig.token, {});
     console.dir(logs);
-    //processLogs(logs, fromconfig.bridge || fromconfig.manager, toconfig.manager); 
+    processLogs(logs, fromconfig.bridge || fromconfig.manager, toconfig.manager); 
 })();
 
 function processLogs(logs, bridge, manager) {
