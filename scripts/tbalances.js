@@ -32,20 +32,23 @@ if (config.manager)
 if (config.bridge)
     accounts.push(config.bridge);
 
+async function getTokenBalance(account) {
+    const address = account.address ? account.address : account;
+    
+    var result = await host.callTransaction({
+        from: address,
+        to: config.token,
+        value: '0x00',
+        data: balanceOfHash + simpleabi.encodeValue(address)            
+    });
+    
+    const balance = parseInt(result);
+    
+    console.log('token balance', account, balance);    
+}
+
 (async function() {
-    for (var n = 0; n < accounts.length; n++) {
-        var account = accounts[n];
-        
-        var result = await host.callTransaction({
-            from: accounts[0],
-            to: config.token,
-            value: '0x00',
-            data: balanceOfHash + simpleabi.encodeValue(account.substring(2))            
-        });
-        
-        const balance = parseInt(result);
-        
-        console.log('token balance', account, balance);
-    }
+    for (var n = 0; n < accounts.length; n++)
+        getTokenBalance(accounts[n]);
 })();
 
