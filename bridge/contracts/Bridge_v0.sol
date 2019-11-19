@@ -8,6 +8,7 @@ import "./zeppelin/upgradable/ownership/UpgradableOwnable.sol";
 
 import "./zeppelin/token/ERC20/ERC20Detailed.sol";
 import "./zeppelin/token/ERC20/SafeERC20.sol";
+import "./zeppelin/GSN/Context.sol";
 import "./zeppelin/math/SafeMath.sol";
 
 import "./IBridge.sol";
@@ -15,7 +16,7 @@ import "./SideToken.sol";
 import "./SideTokenFactory.sol";
 import "./IAllowTokens.sol";
 
-contract Bridge_v0 is Initializable, IBridge, IERC777Recipient, UpgradablePausable, UpgradableOwnable {
+contract Bridge_v0 is Initializable, IBridge, IERC777Recipient, Context, UpgradablePausable, UpgradableOwnable {
     using SafeMath for uint256;
     using SafeERC20 for ERC20Detailed;
 
@@ -35,7 +36,6 @@ contract Bridge_v0 is Initializable, IBridge, IERC777Recipient, UpgradablePausab
     event AcceptedCrossTransfer(address indexed _tokenAddress, address indexed _to, uint256 _amount);
     event CrossingPaymentChanged(uint256 _amount);
 
-event test(uint);
     function initialize(address _manager, address _allowTokens, address _sideTokenFactory, uint8 _symbolPrefix) public initializer {
         require(_symbolPrefix != 0, "Empty symbol prefix");
         require(_allowTokens != address(0), "Missing AllowTokens contract address");
@@ -88,9 +88,9 @@ event test(uint);
     function receiveTokens(address tokenToUse, uint256 amount) public payable whenNotPaused {
         validateToken(tokenToUse, amount);
         //Transfer the tokens on IERC20, they should be already Approved for the bridge Address to use them
-        ERC20Detailed(tokenToUse).safeTransferFrom(msg.sender, address(this), amount);
+        ERC20Detailed(tokenToUse).safeTransferFrom(_msgSender(), address(this), amount);
         sendIncentiveToEventsCrossers(msg.value);
-        crossTokens(tokenToUse, msg.sender, amount, '0x');
+        crossTokens(tokenToUse, _msgSender(), amount, '0x');
     }
 
     /**
@@ -101,10 +101,10 @@ event test(uint);
     function tokenFallback(address from, uint amount, bytes memory userData) public whenNotPaused returns (bool) {
         //This can only be used with trusted contracts
         require(allowTokens.isValidatingAllowedTokens(), 'Bridge: onTokenTransfer needs to have validateAllowedTokens enabled');
-        validateToken(msg.sender, amount);
+        validateToken(_msgSender(), amount);
         //TODO cant make it payable find a work around
         sendIncentiveToEventsCrossers(0);
-        return crossTokens(msg.sender, from, amount, userData);
+        return crossTokens(_msgSender(), from, amount, userData);
     }
 
     /**
@@ -124,10 +124,10 @@ event test(uint);
         /**
         * TODO add Balance check
         */
-        validateToken(msg.sender, amount);
+        validateToken(_msgSender(), amount);
         //TODO cant make it payable find a work around
         sendIncentiveToEventsCrossers(0);
-        crossTokens(msg.sender, from, amount, userData);
+        crossTokens(_msgSender(), from, amount, userData);
     }
 
     function crossTokens(address tokenToUse, address from, uint256 amount, bytes memory userData)
@@ -175,7 +175,7 @@ event test(uint);
     }
 
     function mapAddress(address to) public whenNotPaused {
-        mappedAddresses[msg.sender] = to;
+        mappedAddresses[_msgSender()] = to;
     }
 
     function getMappedAddress(address account) public view returns (address) {
@@ -245,6 +245,21 @@ event test(uint);
     function setCrossingPayment(uint amount) public onlyOwner whenNotPaused {
         crossingPayment = amount;
         emit CrossingPaymentChanged(crossingPayment);
+    }
+
+    function getAllowTokens() public view returns(address) {
+        return address(allowTokens);
+
+    }
+
+    function getSideTokenFactory() public view returns(address) {
+        return address(sideTokenFactory);
+
+    }
+
+    function getSymbolPrefix() public view returns(uint8) {
+        return symbolPrefix;
+
     }
 }
 
