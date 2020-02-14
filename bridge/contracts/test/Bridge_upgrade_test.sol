@@ -13,8 +13,8 @@ import "../zeppelin/utils/Address.sol";
 import "../zeppelin/math/SafeMath.sol";
 
 import "../IBridge.sol";
-import "../SideToken.sol";
-import "../SideTokenFactory.sol";
+import "../bridge_v0/SideToken.sol";
+import "../bridge_v0/SideTokenFactory.sol";
 import "../AllowTokens.sol";
 
 contract Bridge_upgrade_test is Initializable, IBridge, IERC777Recipient, UpgradablePausable, UpgradableOwnable, ReentrancyGuard {
