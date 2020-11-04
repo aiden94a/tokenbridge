@@ -1,17 +1,18 @@
-const Federation = artifacts.require("Federation");
-const Bridge = artifacts.require("Bridge_v0");
+const Validators = artifacts.require("Validators_v2");
+const Bridge = artifacts.require("Bridge_v1");
 const MultiSigWallet = artifacts.require("MultiSigWallet");
 
 module.exports = function(deployer, networkName, accounts) {
     deployer
         .then(async () => {
-            const federation = await deployer.deploy(Federation, [accounts[0]], 1);
+            const validators = await deployer.deploy(Validators, [accounts[0]], 1);
+            // Replace with below line to use multiple federators
+            // return deployer.deploy(Validators, [accounts[0], accounts[1], accounts[2]], 3);
 
             const multiSig = await MultiSigWallet.deployed();
             const bridge = await Bridge.deployed();
 
-            await federation.setBridge(bridge.address);
-            await federation.transferOwnership(multiSig.address);
-
+            await validators.setBridge(bridge.address);
+            await validators.transferOwnership(multiSig.address);
         });
 };

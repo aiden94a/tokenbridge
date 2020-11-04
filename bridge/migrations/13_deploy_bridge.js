@@ -1,8 +1,7 @@
 //const { scripts, ConfigManager } = require('@openzeppelin/cli');
-const BridgeProxy = artifacts.require("Bridge_v0");
-const BridgeImpl = artifacts.require("Bridge");
+const BridgeProxy = artifacts.require("Bridge_v1");
+const BridgeImpl = artifacts.require("Bridge_v2");
 const MultiSigWallet = artifacts.require("MultiSigWallet");
-const Utils = artifacts.require("Utils");
 const proxyAdminAbi = require('../../abis/ProxyAdmin.json');
 
 
@@ -21,6 +20,8 @@ module.exports = function(deployer, networkName, accounts) {
         if (networkName === 'soliditycoverage') {
             return bridge;
         }
+        // As we need the multisig to update we can't use oz to do it
+        // We deploy the contract manually and point the proxy to the new logic
         let jsonName = networkName;
         const chainId = await web3.eth.net.getId();
         if((chainId >= 30 && chainId <=33) || chainId == 5777) {
