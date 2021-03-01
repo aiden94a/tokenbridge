@@ -1,18 +1,18 @@
 pragma solidity ^0.5.0;
 
 // Import base Initializable contract
-import "../zeppelin/upgradable/Initializable.sol";
+import "./zeppelin/upgradable/Initializable.sol";
 // Import interface and library from OpenZeppelin contracts
-import "../zeppelin/upgradable/utils/ReentrancyGuard.sol";
-import "../zeppelin/upgradable/lifecycle/UpgradablePausable.sol";
-import "../zeppelin/upgradable/ownership/UpgradableOwnable.sol";
+import "./zeppelin/upgradable/utils/ReentrancyGuard.sol";
+import "./zeppelin/upgradable/lifecycle/UpgradablePausable.sol";
+import "./zeppelin/upgradable/ownership/UpgradableOwnable.sol";
 
-import "../zeppelin/introspection/IERC1820Registry.sol";
-import "../zeppelin/token/ERC777/IERC777Recipient.sol";
-import "../zeppelin/token/ERC20/IERC20.sol";
-import "../zeppelin/token/ERC20/SafeERC20.sol";
-import "../zeppelin/utils/Address.sol";
-import "../zeppelin/math/SafeMath.sol";
+import "./zeppelin/introspection/IERC1820Registry.sol";
+import "./zeppelin/token/ERC777/IERC777Recipient.sol";
+import "./zeppelin/token/ERC20/IERC20.sol";
+import "./zeppelin/token/ERC20/SafeERC20.sol";
+import "./zeppelin/utils/Address.sol";
+import "./zeppelin/math/SafeMath.sol";
 
 import "./IBridge.sol";
 import "./ISideToken.sol";
@@ -32,8 +32,8 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
     address private federation;
     uint256 private feePercentage;
     string public symbolPrefix;
-    uint256 public lastDay;
-    uint256 public spentToday;
+    uint256 private _depprecatedLastDay;
+    uint256 private _deprecatedSpentToday;
 
     mapping (address => ISideToken) public mappedTokens; // OirignalToken => SideToken
     mapping (address => address) public originalTokens; // SideToken => OriginalToken
@@ -44,8 +44,8 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
     //Bridge_v1 variables
     bool public isUpgrading;
     uint256 constant public feePercentageDivider = 10000; // Porcentage with up to 2 decimals
-    bool private alreadyRun;
 
+    event AllowTokensChanged(address _newAllowTokens);
     event FederationChanged(address _newFederation);
     event SideTokenFactoryChanged(address _newSideTokenFactory);
     event Upgrading(bool isUpgrading);
@@ -60,7 +60,7 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
         UpgradableOwnable.initialize(_manager);
         UpgradablePausable.initialize(_manager);
         symbolPrefix = _symbolPrefix;
-        allowTokens = AllowTokens(_allowTokens);
+        _changeAllowTokens(_allowTokens);
         _changeSideTokenFactory(_sideTokenFactory);
         _changeFederation(_federation);
         //keccak256("ERC777TokensRecipient")
@@ -68,7 +68,7 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
     }
 
     function version() external pure returns (string memory) {
-        return "v2";
+        return "v3";
     }
 
     modifier onlyFederation() {
@@ -83,6 +83,7 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
 
     function acceptTransfer(
         address tokenAddress,
+        address sender,
         address receiver,
         uint256 amount,
         string calldata symbol,
@@ -104,14 +105,15 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
         _processTransaction(blockHash, transactionHash, receiver, amount, logIndex);
 
         if (knownTokens[tokenAddress]) {
-            _acceptCrossBackToToken(receiver, tokenAddress, decimals, granularity, amount);
+            _acceptCrossBackToToken(sender, receiver, tokenAddress, decimals, granularity, amount);
         } else {
-            _acceptCrossToSideToken(receiver, tokenAddress, decimals, granularity, amount, symbol);
+            _acceptCrossToSideToken(sender, receiver, tokenAddress, decimals, granularity, amount, symbol);
         }
         return true;
     }
 
     function _acceptCrossToSideToken(
+        address sender,
         address receiver,
         address tokenAddress,
         uint8 decimals,
@@ -128,28 +130,47 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
             require(calculatedGranularity == sideToken.granularity(), "Bridge: Granularity differ from side token");
         }
         sideToken.mint(receiver, formattedAmount, "", "");
-        emit AcceptedCrossTransfer(tokenAddress, receiver, amount, decimals, granularity, formattedAmount, 18, calculatedGranularity);
+        emit AcceptedCrossTransfer(tokenAddress, sender, receiver, amount, decimals, granularity, formattedAmount, 18, calculatedGranularity);
     }
 
-    function _acceptCrossBackToToken(address receiver, address tokenAddress, uint8 decimals, uint256 granularity, uint256 amount) private {
+    function _acceptCrossBackToToken(
+        address sender,
+        address receiver,
+        address tokenAddress,
+        uint8 decimals,
+        uint256 granularity,
+        uint256 amount)
+    private {
         require(decimals == 18, "Bridge: Invalid decimals cross back");
         //As side tokens are ERC777 we need to convert granularity to decimals
         (uint8 calculatedDecimals, uint256 formattedAmount) = Utils.calculateDecimalsAndAmount(tokenAddress, granularity, amount);
         IERC20(tokenAddress).safeTransfer(receiver, formattedAmount);
-        emit AcceptedCrossTransfer(tokenAddress, receiver, amount, decimals, granularity, formattedAmount, calculatedDecimals, 1);
+        emit AcceptedCrossTransfer(tokenAddress, sender, receiver, amount, decimals, granularity, formattedAmount, calculatedDecimals, 1);
     }
 
     /**
      * ERC-20 tokens approve and transferFrom pattern
      * See https://eips.ethereum.org/EIPS/eip-20#transferfrom
      */
-    function receiveTokens(address tokenToUse, uint256 amount) external whenNotUpgrading whenNotPaused nonReentrant returns(bool) {
+    function receiveTokensTo(address tokenToUse, address to, uint256 amount) public whenNotUpgrading whenNotPaused nonReentrant {
         address sender = _msgSender();
-        require(!sender.isContract(), "Bridge: Sender can't be a contract");
+        verifyIfContract(sender);
         //Transfer the tokens on IERC20, they should be already Approved for the bridge Address to use them
-        IERC20(tokenToUse).safeTransferFrom(_msgSender(), address(this), amount);
-        crossTokens(tokenToUse, sender, amount, "");
-        return true;
+        IERC20(tokenToUse).safeTransferFrom(sender, address(this), amount);
+        crossTokens(tokenToUse, sender, to, amount, "");
+    }
+
+    /**
+     * Legacy receiveTokens DEPRECATED, it will be removed in the next version
+     */
+    function receiveTokens(address tokenToUse, uint256 amount) external returns(bool) {
+        receiveTokensTo(tokenToUse, _msgSender(), amount);
+    }
+
+    function verifyIfContract(address from) public view {
+        if(from.isContract()) {
+            require(allowTokens.allowedContracts(from), "Bridge: from not whitelisted contract");
+        }
     }
 
     /**
@@ -169,10 +190,19 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
         require(to == address(this), "Bridge: Not to address");
         address tokenToUse = _msgSender();
         //This can only be used with trusted contracts
-        crossTokens(tokenToUse, from, amount, userData);
+        verifyIfContract(from);
+        address receiver = userData.length == 0 ? from : bytesToAddress(userData);
+        crossTokens(tokenToUse, from, receiver, amount, userData);
     }
 
-    function crossTokens(address tokenToUse, address from, uint256 amount, bytes memory userData) private {
+    function bytesToAddress(bytes memory bys) private pure returns (address addr) {
+        // solium-disable-next-line security/no-inline-assembly
+        assembly {
+            addr := mload(add(bys,20))
+        }
+    }
+
+    function crossTokens(address tokenToUse, address from, address to, uint256 amount, bytes memory userData) private {
         bool isASideToken = originalTokens[tokenToUse] != NULL_ADDRESS;
         //Send the payment to the MultiSig of the Federation
         uint256 fee = amount.mul(feePercentage).div(feePercentageDivider);
@@ -186,11 +216,11 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
             IERC20(tokenToUse).safeTransfer(owner(), fee);
         }
         if (isASideToken) {
-            verifyWithAllowTokens(tokenToUse, amount, isASideToken);
+            allowTokens.updateTokenTransfer(tokenToUse, amount, isASideToken);
             //Side Token Crossing
             ISideToken(tokenToUse).burn(amountMinusFees, userData);
             // solium-disable-next-line max-len
-            emit Cross(originalTokens[tokenToUse], from, amountMinusFees, ISideToken(tokenToUse).symbol(), userData, ISideToken(tokenToUse).decimals(), ISideToken(tokenToUse).granularity());
+            emit Cross(originalTokens[tokenToUse], from, to, amountMinusFees, ISideToken(tokenToUse).symbol(), userData, ISideToken(tokenToUse).decimals(), ISideToken(tokenToUse).granularity());
         } else {
             //Main Token Crossing
             knownTokens[tokenToUse] = true;
@@ -200,8 +230,8 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
                 formattedAmount = amount.mul(uint256(10)**(18-decimals));
             }
             //We consider the amount before fees converted to 18 decimals to check the limits
-            verifyWithAllowTokens(tokenToUse, formattedAmount, isASideToken);
-            emit Cross(tokenToUse, from, amountMinusFees, symbol, userData, decimals, granularity);
+            allowTokens.updateTokenTransfer(tokenToUse, formattedAmount, isASideToken);
+            emit Cross(tokenToUse, from, to, amountMinusFees, symbol, userData, decimals, granularity);
         }
     }
 
@@ -213,17 +243,6 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
         originalTokens[sideTokenAddress] = token;
         emit NewSideToken(sideTokenAddress, token, newSymbol, granularity);
         return sideToken;
-    }
-
-    function verifyWithAllowTokens(address tokenToUse, uint256 amount, bool isASideToken) private  {
-        // solium-disable-next-line security/no-block-members
-        if (now > lastDay + 24 hours) {
-            // solium-disable-next-line security/no-block-members
-            lastDay = now;
-            spentToday = 0;
-        }
-        require(allowTokens.isValidTokenTransfer(tokenToUse, amount, spentToday, isASideToken), "Bridge: Bigger than limit");
-        spentToday = spentToday.add(amount);
     }
 
     function getTransactionId(
@@ -262,16 +281,8 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
         return feePercentage;
     }
 
-    function calcMaxWithdraw() external view returns (uint) {
-        uint spent = spentToday;
-        // solium-disable-next-line security/no-block-members
-        if (now > lastDay + 24 hours)
-            spent = 0;
-        return allowTokens.calcMaxWithdraw(spent);
-    }
-
-    function changeFederation(address newFederation) external onlyOwner returns(bool) {
-        _changeFederation(newFederation);
+    function changeFederation(address newValidator) external onlyOwner returns(bool) {
+        _changeFederation(newValidator);
         return true;
     }
 
@@ -279,6 +290,17 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
         require(newFederation != NULL_ADDRESS, "Bridge: Federation is empty");
         federation = newFederation;
         emit FederationChanged(federation);
+    }
+
+    function changeAllowTokens(address newAllowTokens) external onlyOwner returns(bool) {
+        _changeAllowTokens(newAllowTokens);
+        return true;
+    }
+
+    function _changeAllowTokens(address newAllowTokens) internal {
+        require(newAllowTokens != NULL_ADDRESS, "Bridge: AllowTokens is empty");
+        allowTokens = AllowTokens(newAllowTokens);
+        emit AllowTokensChanged(newAllowTokens);
     }
 
     function getFederation() external view returns(address) {
@@ -304,24 +326,6 @@ contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable,
     function endUpgrade() external onlyOwner {
         isUpgrading = false;
         emit Upgrading(isUpgrading);
-    }
-
-    //This method is only to recreate the USDT and USDC tokens on rsk without granularity restrictions.
-    function clearSideToken() external onlyOwner returns(bool) {
-        require(!alreadyRun, "already done");
-        alreadyRun = true;
-        address payable[4] memory sideTokens = [
-            0xe506F698b31a66049BD4653ed934E7a07Cbc5549,
-            0x5a42221D7AaE8e185BC0054Bb036D9757eC18857,
-            0xcdc8ccBbFB6407c53118fE47259e8d00C81F42CD,
-            0x6117C9529F15c52e2d3188d5285C745B757b5825
-        ];
-        for (uint i = 0; i < sideTokens.length; i++) {
-            address originalToken = address(originalTokens[sideTokens[i]]);
-            originalTokens[sideTokens[i]] = NULL_ADDRESS;
-            mappedTokens[originalToken] = ISideToken(NULL_ADDRESS);
-        }
-        return true;
     }
 
 }
