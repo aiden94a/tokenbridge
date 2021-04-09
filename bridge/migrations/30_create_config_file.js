@@ -22,7 +22,7 @@ module.exports = async function(deployer, networkName, accounts) {
     };
     if(deployHelper.isLocalNetwork(networkName)) {
         const multiSig = await MultiSigWallet.at(deployedJson.MultiSig);
-        const mainToken = await MainToken.deployed();
+        const mainToken = await MainToken.deployed(deployedJson.MainToken);
         config.testToken = mainToken.address.toLowerCase();
         const allowTokens = await AllowTokens.at(deployedJson.AllowTokensProxy);
         let data = allowTokens.contract.methods.addTokenType('MAIN', {max:toWei('10000'), min:toWei('1'), daily:toWei('100000'), mediumAmount:toWei('2'), largeAmount:toWei('3')}).encodeABI();
