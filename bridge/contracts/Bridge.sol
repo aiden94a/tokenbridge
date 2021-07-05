@@ -18,14 +18,14 @@ import "./zeppelin/utils/Address.sol";
 import "./zeppelin/math/SafeMath.sol";
 import "./zeppelin/token/ERC777/IERC777.sol";
 
-import "./LibEIP712.sol";
-import "./LibUtils.sol";
+import "./lib/LibEIP712.sol";
+import "./lib/LibUtils.sol";
 
-import "./IBridge.sol";
-import "./ISideToken.sol";
-import "./ISideTokenFactory.sol";
-import "./IAllowTokens.sol";
-import "./IWrapped.sol";
+import "./interface/IBridge.sol";
+import "./interface/ISideToken.sol";
+import "./interface/ISideTokenFactory.sol";
+import "./interface/IAllowTokens.sol";
+import "./interface/IWrapped.sol";
 
 
 contract Bridge is Initializable, IBridge, IERC777Recipient, UpgradablePausable, UpgradableOwnable, ReentrancyGuard {
