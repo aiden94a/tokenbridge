@@ -1,10 +1,11 @@
 import { Config } from '../../config/types';
+import { Contract, EventData } from 'web3-eth-contract';
 
 export class IFederationV3 {
-  private federationContract: any;
+  private federationContract: Contract;
   private config: Config;
 
-  constructor(config: Config, fedContract: any) {
+  constructor(config: Config, fedContract: Contract) {
     this.federationContract = fedContract;
     this.config = config;
   }
@@ -21,7 +22,7 @@ export class IFederationV3 {
     return this.federationContract.methods.setNFTBridge(address).call({ from });
   }
 
-  getTransactionId(paramsObj): Promise<any> {
+  getTransactionId(paramsObj: any): Promise<any> {
     return this.federationContract.methods
       .getTransactionId(
         paramsObj.originalTokenAddress,
@@ -62,11 +63,18 @@ export class IFederationV3 {
     return this.federationContract.options.address;
   }
 
-  getPastEvents(eventName: string, options: any): Promise<[any]> {
+  getPastEvents(eventName: string, options: any): Promise<EventData[]> {
     return this.federationContract.getPastEvents(eventName, options);
   }
 
-  async emitHeartbeat(txSender, fedRskBlock, fedEthBlock, fedVersion, nodeRskInfo, nodeEthInfo) {
+  async emitHeartbeat(
+    txSender: any,
+    fedRskBlock: any,
+    fedEthBlock: any,
+    fedVersion: any,
+    nodeRskInfo: any,
+    nodeEthInfo: any,
+  ) {
     const emitHeartbeat = await this.federationContract.methods.emitHeartbeat(
       fedRskBlock,
       fedEthBlock,
